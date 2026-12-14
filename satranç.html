@@ -1,0 +1,799 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Tahta</title>
+<style>
+:root {
+  --paper: #f3f0e8;
+  --card: #faf8f3;
+  --ink: #211f1b;
+  --ink-2: #5f5a50;
+  --ink-3: #766f62;
+  --line: rgba(33, 31, 27, 0.10);
+  --line-2: rgba(33, 31, 27, 0.18);
+  --accent: #2d5b4c;
+  --accent-hover: #244b3f;
+  --warn: #9a3f32;
+  --sq-light: #ecdcbb;
+  --sq-dark: #b58a5a;
+  --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  --bw: min(calc(100vw - 32px), 78vh, 600px);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.4 var(--sans); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.app { display: flex; justify-content: center; align-items: flex-start; gap: 48px; padding: 40px 32px; }
+
+/* Board: the one bright element on the page */
+.board {
+  position: relative; display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-rows: repeat(8, minmax(0, 1fr));
+  width: var(--bw); aspect-ratio: 1; border-radius: 10px; overflow: hidden;
+  box-shadow: 0 0 0 1px var(--line-2);
+}
+.sq { position: relative; display: flex; align-items: center; justify-content: center; background: var(--sq-light); cursor: pointer; user-select: none; }
+.sq.dark { background: var(--sq-dark); }
+.sq::before { content: ""; position: absolute; inset: 0; pointer-events: none; }
+.sq.last::before { background: rgba(214, 168, 52, 0.30); }
+.sq.check::before { background: rgba(154, 63, 50, 0.40); }
+.sq.sel { outline: 3px solid var(--accent); outline-offset: -3px; z-index: 2; }
+.sq.target::after { content: ""; position: absolute; width: 26%; height: 26%; border-radius: 50%; background: rgba(33, 31, 27, 0.30); pointer-events: none; z-index: 2; }
+.sq.target.cap::after { width: 86%; height: 86%; background: none; border: 4px solid rgba(33, 31, 27, 0.30); }
+.coord { position: absolute; font: 600 11px/1 var(--sans); padding: 5px; pointer-events: none; z-index: 3; }
+.coord.rank { top: 0; left: 0; }
+.coord.file { bottom: 0; right: 0; }
+.sq:not(.dark) .coord { color: #8a6842; }
+.sq.dark .coord { color: #f6ebd3; }
+
+.piece { position: relative; z-index: 1; font-family: "Segoe UI Symbol", "Noto Sans Symbols 2", "DejaVu Sans", serif; font-size: calc(var(--bw) / 8 * 0.8); line-height: 1; }
+.piece.w { color: #fdfaf2; text-shadow: 0 1px 0 #15130f, 0 -1px 0 #15130f, 1px 0 0 #15130f, -1px 0 0 #15130f; }
+.piece.b { color: #1d1a16; text-shadow: 0 0 1px #f7efdf, 0 0 2px rgba(247, 239, 223, 0.6); }
+
+/* Quiet panel */
+.panel { width: 300px; display: flex; flex-direction: column; gap: 28px; min-width: 0; }
+.brand h1 { margin: 0; font-size: 20px; font-weight: 500; }
+.brand p { margin: 4px 0 0; color: var(--ink-3); font-size: 13px; }
+.label { margin: 0 0 8px; font-size: 13px; color: var(--ink-2); }
+.elo-row { display: flex; align-items: baseline; gap: 6px; }
+.elo-num { font: 500 32px/1 var(--mono); font-variant-numeric: tabular-nums; }
+.elo-unit { font-size: 13px; color: var(--ink-3); }
+.band { margin: 6px 0 0; font-size: 13px; color: var(--ink-2); }
+input[type="range"] { width: 100%; margin: 14px 0 4px; accent-color: var(--accent); }
+.scale { display: flex; justify-content: space-between; font: 12px/1 var(--mono); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.hint { margin: 12px 0 0; font-size: 12px; line-height: 1.5; color: var(--ink-3); }
+.seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 10px; }
+.seg button { height: 30px; border: 0; border-radius: 7px; background: transparent; color: var(--ink-2); cursor: pointer; font-size: 14px; transition: background-color .15s, color .15s; }
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] { background: var(--card); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-2); }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.btn { height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line-2); background: transparent; color: var(--ink); font-size: 14px; font-weight: 500; cursor: pointer; transition: background-color .15s, color .15s, border-color .15s; }
+.btn:hover:not(:disabled) { background: rgba(33, 31, 27, 0.05); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.primary:hover:not(:disabled) { background: var(--accent-hover); }
+.btn.quiet { border-color: transparent; color: var(--ink-2); padding: 0 8px; }
+.btn:disabled { opacity: .4; cursor: default; }
+.status .main { font-size: 16px; font-weight: 500; }
+.status .sub { margin-top: 4px; font-size: 13px; color: var(--ink-3); }
+.promo { display: flex; align-items: center; gap: 6px; margin-top: 12px; }
+.pbtn { width: 44px; height: 44px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--card); cursor: pointer; display: grid; place-items: center; transition: background-color .15s; }
+.pbtn:hover { background: #fff; }
+.pbtn .piece { font-size: 30px; z-index: auto; }
+.sheet { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+.sheet ol { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow: auto; font: 14px/1 var(--mono); font-variant-numeric: tabular-nums; }
+.sheet li { display: grid; grid-template-columns: 36px 1fr 1fr; padding: 8px 0; border-top: 1px solid var(--line); }
+.sheet li:first-child { border-top: 0; }
+.sheet .n { color: var(--ink-3); }
+.sheet .empty { margin: 0; font-size: 13px; color: var(--ink-3); }
+
+@media (max-width: 860px) {
+  .app { flex-direction: column; align-items: center; gap: 24px; padding: 20px 16px; }
+  .panel { width: 100%; max-width: var(--bw); }
+}
+</style>
+</head>
+<body>
+<main class="app">
+  <section aria-label="Tahta">
+    <div class="board" id="board" role="grid" aria-label="Satranç tahtası"></div>
+  </section>
+
+  <aside class="panel">
+    <header class="brand">
+      <h1>Tahta</h1>
+      <p>Tarayıcıda çalışan satranç botu</p>
+    </header>
+
+    <section>
+      <p class="label">Bot gücü</p>
+      <div class="elo-row"><span class="elo-num" id="elo-num">1200</span><span class="elo-unit">ELO</span></div>
+      <p class="band" id="elo-band">Gelişen oyuncu</p>
+      <input type="range" id="elo" min="400" max="2400" step="50" aria-label="Bot gücü">
+      <div class="scale"><span>400</span><span>2400</span></div>
+      <p class="hint">Bu değerler yaklaşık bir hedeftir, resmi bir reyting değildir. Değişiklik bir sonraki bot hamlesinde geçerli.</p>
+    </section>
+
+    <section>
+      <p class="label">Renk</p>
+      <div class="seg" role="group" aria-label="Renk">
+        <button type="button" data-color="w">Beyaz</button>
+        <button type="button" data-color="b">Siyah</button>
+        <button type="button" data-color="r">Rastgele</button>
+      </div>
+      <p class="hint">Renk yeni oyunda uygulanır.</p>
+    </section>
+
+    <section class="actions">
+      <button type="button" class="btn primary" id="new">Yeni oyun</button>
+      <button type="button" class="btn" id="undo">Geri al</button>
+      <button type="button" class="btn quiet" id="resign">Teslim ol</button>
+    </section>
+
+    <section class="status" id="status" aria-live="polite"></section>
+
+    <section class="sheet">
+      <p class="label">Hamleler</p>
+      <div id="sheet"></div>
+    </section>
+  </aside>
+</main>
+
+<script id="engine">
+/* ---------- Kurallar, arama ve ELO ayarı (DOM kullanmaz) ---------- */
+const WHITE = 1, BLACK = -1;
+const BIG = 10000000, MATE = 1000000;
+const VAL = [0, 100, 320, 330, 500, 900, 0];
+const CODE = { p: -1, n: -2, b: -3, r: -4, q: -5, k: -6, P: 1, N: 2, B: 3, R: 4, Q: 5, K: 6 };
+const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+const KN = [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]];
+const KG = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]];
+const ORTH = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+const DIAG = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
+// Piece-square tables, written from White's side (row 0 = rank 8). Index: type 1..6.
+const PST = [null,
+  [0,0,0,0,0,0,0,0, 50,50,50,50,50,50,50,50, 10,10,20,30,30,20,10,10, 5,5,10,25,25,10,5,5,
+   0,0,0,20,20,0,0,0, 5,-5,-10,0,0,-10,-5,5, 5,10,10,-20,-20,10,10,5, 0,0,0,0,0,0,0,0],
+  [-50,-40,-30,-30,-30,-30,-40,-50, -40,-20,0,0,0,0,-20,-40, -30,0,10,15,15,10,0,-30, -30,5,15,20,20,15,5,-30,
+   -30,0,15,20,20,15,0,-30, -30,5,10,15,15,10,5,-30, -40,-20,0,5,5,0,-20,-40, -50,-40,-30,-30,-30,-30,-40,-50],
+  [-20,-10,-10,-10,-10,-10,-10,-20, -10,0,0,0,0,0,0,-10, -10,0,5,10,10,5,0,-10, -10,5,5,10,10,5,5,-10,
+   -10,0,10,10,10,10,0,-10, -10,10,10,10,10,10,10,-10, -10,5,0,0,0,0,5,-10, -20,-10,-10,-10,-10,-10,-10,-20],
+  [0,0,0,0,0,0,0,0, 5,10,10,10,10,10,10,5, -5,0,0,0,0,0,0,-5, -5,0,0,0,0,0,0,-5,
+   -5,0,0,0,0,0,0,-5, -5,0,0,0,0,0,0,-5, -5,0,0,0,0,0,0,-5, 0,0,0,5,5,0,0,0],
+  [-20,-10,-10,-5,-5,-10,-10,-20, -10,0,0,0,0,0,0,-10, -10,0,5,5,5,5,0,-10, -5,0,5,5,5,5,0,-5,
+   0,0,5,5,5,5,0,-5, -10,5,5,5,5,5,0,-10, -10,0,5,0,0,0,0,-10, -20,-10,-10,-5,-5,-10,-10,-20],
+  [-30,-40,-40,-50,-50,-40,-40,-30, -30,-40,-40,-50,-50,-40,-40,-30, -30,-40,-40,-50,-50,-40,-40,-30, -30,-40,-40,-50,-50,-40,-40,-30,
+   -20,-30,-30,-40,-40,-30,-30,-20, -10,-20,-20,-20,-20,-20,-20,-10, 20,20,0,0,0,0,20,20, 20,30,10,0,0,10,30,20]
+];
+let nodes = 0;
+
+function fromFEN(fen) {
+  const [pos, side, castle, ep, hm, fm] = fen.trim().split(/\s+/);
+  const b = new Int8Array(64);
+  let r = 0, c = 0;
+  for (const ch of pos) {
+    if (ch === '/') { r++; c = 0; }
+    else if (ch >= '1' && ch <= '8') c += +ch;
+    else { b[r * 8 + c] = CODE[ch]; c++; }
+  }
+  let cr = 0;
+  if (castle.includes('K')) cr |= 1;
+  if (castle.includes('Q')) cr |= 2;
+  if (castle.includes('k')) cr |= 4;
+  if (castle.includes('q')) cr |= 8;
+  let e = -1;
+  if (ep && ep !== '-') e = (8 - +ep[1]) * 8 + (ep.charCodeAt(0) - 97);
+  return { b, turn: side === 'w' ? WHITE : BLACK, c: cr, ep: e, hm: +(hm || 0), fm: +(fm || 1) };
+}
+
+function sqName(i) { return 'abcdefgh'[i & 7] + (8 - (i >> 3)); }
+
+function attacked(b, sq, by) {
+  const r = sq >> 3, c = sq & 7;
+  const pr = r + by;
+  if (pr >= 0 && pr < 8) {
+    if (c > 0 && b[pr * 8 + c - 1] === by) return true;
+    if (c < 7 && b[pr * 8 + c + 1] === by) return true;
+  }
+  for (const [dr, dc] of KN) {
+    const rr = r + dr, cc = c + dc;
+    if (rr >= 0 && rr < 8 && cc >= 0 && cc < 8 && b[rr * 8 + cc] === by * 2) return true;
+  }
+  for (const [dr, dc] of KG) {
+    const rr = r + dr, cc = c + dc;
+    if (rr >= 0 && rr < 8 && cc >= 0 && cc < 8 && b[rr * 8 + cc] === by * 6) return true;
+  }
+  for (const [dirs, a, q] of [[ORTH, 4, 5], [DIAG, 3, 5]]) {
+    for (const [dr, dc] of dirs) {
+      let rr = r + dr, cc = c + dc;
+      while (rr >= 0 && rr < 8 && cc >= 0 && cc < 8) {
+        const p = b[rr * 8 + cc];
+        if (p !== 0) {
+          if (p === by * a || p === by * q) return true;
+          break;
+        }
+        rr += dr; cc += dc;
+      }
+    }
+  }
+  return false;
+}
+
+function kingSq(b, side) {
+  for (let i = 0; i < 64; i++) if (b[i] === side * 6) return i;
+  return -1;
+}
+
+function inCheck(s) { return attacked(s.b, kingSq(s.b, s.turn), -s.turn); }
+
+function rightsMask(i) {
+  switch (i) {
+    case 60: return 3;
+    case 4: return 12;
+    case 63: return 1;
+    case 56: return 2;
+    case 7: return 4;
+    case 0: return 8;
+    default: return 0;
+  }
+}
+
+function makeMove(s, m) {
+  const b = s.b.slice();
+  const side = s.turn;
+  const pc = b[m.f];
+  const type = Math.abs(pc);
+  const enPassant = type === 1 && m.t === s.ep && b[m.t] === 0 && (m.f & 7) !== (m.t & 7);
+  if (enPassant) b[m.t + (side === WHITE ? 8 : -8)] = 0;
+  b[m.t] = pc;
+  b[m.f] = 0;
+  if (m.p) b[m.t] = side * m.p;
+  if (type === 6 && Math.abs(m.t - m.f) === 2) {
+    if (m.t > m.f) { b[m.f + 1] = b[m.f + 3]; b[m.f + 3] = 0; }
+    else { b[m.f - 1] = b[m.f - 4]; b[m.f - 4] = 0; }
+  }
+  const ep = type === 1 && Math.abs(m.t - m.f) === 16 ? (m.t + m.f) >> 1 : -1;
+  const c = s.c & ~(rightsMask(m.f) | rightsMask(m.t));
+  const reset = type === 1 || s.b[m.t] !== 0 || enPassant;
+  return { b, turn: -side, c, ep, hm: reset ? 0 : s.hm + 1, fm: side === BLACK ? s.fm + 1 : s.fm };
+}
+
+function pseudo(s) {
+  const b = s.b, side = s.turn, out = [];
+  for (let i = 0; i < 64; i++) {
+    const pc = b[i];
+    if (pc === 0 || Math.sign(pc) !== side) continue;
+    const type = Math.abs(pc), r = i >> 3, c = i & 7;
+    if (type === 1) {
+      const dir = -side;
+      const startRow = side === WHITE ? 6 : 1, promoRow = side === WHITE ? 0 : 7;
+      const push = (t) => {
+        if ((t >> 3) === promoRow) { for (const p of [5, 4, 3, 2]) out.push({ f: i, t, p }); }
+        else out.push({ f: i, t, p: 0 });
+      };
+      const r1 = r + dir;
+      if (r1 >= 0 && r1 < 8) {
+        const one = r1 * 8 + c;
+        if (b[one] === 0) {
+          push(one);
+          const two = (r1 + dir) * 8 + c;
+          if (r === startRow && b[two] === 0) out.push({ f: i, t: two, p: 0 });
+        }
+        for (const dc of [-1, 1]) {
+          const cc = c + dc;
+          if (cc < 0 || cc > 7) continue;
+          const t = r1 * 8 + cc;
+          if ((b[t] !== 0 && Math.sign(b[t]) === -side) || t === s.ep) push(t);
+        }
+      }
+    } else if (type === 2 || type === 6) {
+      for (const [dr, dc] of (type === 2 ? KN : KG)) {
+        const rr = r + dr, cc = c + dc;
+        if (rr < 0 || rr > 7 || cc < 0 || cc > 7) continue;
+        const t = rr * 8 + cc;
+        if (b[t] === 0 || Math.sign(b[t]) === -side) out.push({ f: i, t, p: 0 });
+      }
+      if (type === 6) {
+        const home = side === WHITE ? 60 : 4;
+        if (i === home) {
+          const ks = side === WHITE ? 1 : 4, qs = side === WHITE ? 2 : 8, rook = side * 4;
+          if ((s.c & ks) && b[home + 1] === 0 && b[home + 2] === 0 && b[home + 3] === rook &&
+              !attacked(b, home, -side) && !attacked(b, home + 1, -side) && !attacked(b, home + 2, -side))
+            out.push({ f: i, t: home + 2, p: 0 });
+          if ((s.c & qs) && b[home - 1] === 0 && b[home - 2] === 0 && b[home - 3] === 0 && b[home - 4] === rook &&
+              !attacked(b, home, -side) && !attacked(b, home - 1, -side) && !attacked(b, home - 2, -side))
+            out.push({ f: i, t: home - 2, p: 0 });
+        }
+      }
+    } else {
+      const dirs = [];
+      if (type !== 3) dirs.push(...ORTH);
+      if (type !== 4) dirs.push(...DIAG);
+      for (const [dr, dc] of dirs) {
+        let rr = r + dr, cc = c + dc;
+        while (rr >= 0 && rr < 8 && cc >= 0 && cc < 8) {
+          const t = rr * 8 + cc;
+          const q = b[t];
+          if (q === 0) out.push({ f: i, t, p: 0 });
+          else {
+            if (Math.sign(q) === -side) out.push({ f: i, t, p: 0 });
+            break;
+          }
+          rr += dr; cc += dc;
+        }
+      }
+    }
+  }
+  return out;
+}
+
+function isCapture(s, m) {
+  return s.b[m.t] !== 0 || (m.t === s.ep && Math.abs(s.b[m.f]) === 1) || m.p !== 0;
+}
+
+function legalMoves(s) {
+  const out = [];
+  for (const m of pseudo(s)) {
+    const ns = makeMove(s, m);
+    if (!attacked(ns.b, kingSq(ns.b, s.turn), -s.turn)) out.push(m);
+  }
+  return out;
+}
+
+function san(s, m, legal) {
+  const t = Math.abs(s.b[m.f]);
+  const ns = makeMove(s, m);
+  let text;
+  if (t === 6 && Math.abs(m.t - m.f) === 2) text = m.t > m.f ? 'O-O' : 'O-O-O';
+  else {
+    const cap = s.b[m.t] !== 0 || (t === 1 && m.t === s.ep && (m.f & 7) !== (m.t & 7));
+    let body;
+    if (t === 1) body = cap ? 'abcdefgh'[m.f & 7] + 'x' : '';
+    else {
+      body = 'NBRQK'[t - 2];
+      const others = legal.filter(x => x.t === m.t && x.f !== m.f && Math.abs(s.b[x.f]) === t);
+      if (others.length) {
+        if (!others.some(x => (x.f & 7) === (m.f & 7))) body += 'abcdefgh'[m.f & 7];
+        else if (!others.some(x => (x.f >> 3) === (m.f >> 3))) body += String(8 - (m.f >> 3));
+        else body += sqName(m.f);
+      }
+      if (cap) body += 'x';
+    }
+    text = body + sqName(m.t);
+    if (m.p) text += '=' + 'NBRQ'[m.p - 2];
+  }
+  if (inCheck(ns)) text += legalMoves(ns).length ? '+' : '#';
+  return text;
+}
+
+function perft(s, d) {
+  if (d === 0) return 1;
+  let n = 0;
+  for (const m of legalMoves(s)) n += perft(makeMove(s, m), d - 1);
+  return n;
+}
+
+function evaluate(s) {
+  const b = s.b;
+  let mat = 0;
+  for (let i = 0; i < 64; i++) {
+    const t = Math.abs(b[i]);
+    if (t >= 2 && t <= 5) mat += VAL[t];
+  }
+  const endgame = mat <= 1500;
+  let score = 0;
+  for (let i = 0; i < 64; i++) {
+    const p = b[i];
+    if (p === 0) continue;
+    const t = Math.abs(p), r = i >> 3, c = i & 7;
+    let v = VAL[t];
+    if (t === 6 && endgame) v += 3 * (7 - (Math.abs(2 * r - 7) + Math.abs(2 * c - 7)));
+    else v += PST[t][p > 0 ? i : (7 - r) * 8 + c];
+    score += p > 0 ? v : -v;
+  }
+  return s.turn === WHITE ? score : -score;
+}
+
+function orderMoves(s, moves) {
+  for (const m of moves) {
+    const victim = s.b[m.t] !== 0 ? Math.abs(s.b[m.t]) : (m.t === s.ep && Math.abs(s.b[m.f]) === 1 ? 1 : 0);
+    m.sc = victim ? 10 * VAL[victim] - Math.abs(s.b[m.f]) : 0;
+    if (m.p) m.sc += 800;
+  }
+  return moves.sort((a, b) => b.sc - a.sc);
+}
+
+function qsearch(s, alpha, beta) {
+  nodes++;
+  const stand = evaluate(s);
+  if (stand >= beta) return stand;
+  if (stand > alpha) alpha = stand;
+  let best = stand;
+  const caps = orderMoves(s, pseudo(s).filter(m => isCapture(s, m)));
+  for (const m of caps) {
+    const ns = makeMove(s, m);
+    if (attacked(ns.b, kingSq(ns.b, s.turn), -s.turn)) continue;
+    const v = -qsearch(ns, -beta, -alpha);
+    if (v > best) {
+      best = v;
+      if (v > alpha) { alpha = v; if (alpha >= beta) break; }
+    }
+  }
+  return best;
+}
+
+function negamax(s, depth, alpha, beta, ply) {
+  if (depth <= 0) return qsearch(s, alpha, beta);
+  nodes++;
+  const moves = orderMoves(s, pseudo(s));
+  let legal = 0, best = -BIG;
+  for (const m of moves) {
+    const ns = makeMove(s, m);
+    if (attacked(ns.b, kingSq(ns.b, s.turn), -s.turn)) continue;
+    legal++;
+    const v = -negamax(ns, depth - 1, -beta, -alpha, ply + 1);
+    if (v > best) {
+      best = v;
+      if (v > alpha) { alpha = v; if (alpha >= beta) break; }
+    }
+  }
+  if (!legal) return attacked(s.b, kingSq(s.b, s.turn), -s.turn) ? -(MATE - ply) : 0;
+  return best;
+}
+
+// Strength from ELO: search depth, evaluation noise (in centipawns) and an occasional random move.
+function botConfig(elo) {
+  const t = Math.min(1, Math.max(0, (elo - 400) / 2000));
+  return {
+    depth: elo < 800 ? 1 : elo < 1200 ? 2 : elo < 1700 ? 3 : elo < 2100 ? 4 : 5,
+    sigma: 300 * Math.pow(1 - t, 1.2),
+    randomP: elo < 1000 ? 0.1 * (1000 - elo) / 600 : 0
+  };
+}
+
+function gauss() {
+  let u = 0;
+  while (u === 0) u = Math.random();
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * Math.random());
+}
+
+function chooseMove(s, elo) {
+  const legal = legalMoves(s);
+  if (!legal.length) return null;
+  if (legal.length === 1) return legal[0];
+  const cfg = botConfig(elo);
+  if (Math.random() < cfg.randomP) return legal[(Math.random() * legal.length) | 0];
+  orderMoves(s, legal);
+  const window = cfg.sigma * 3 + 25;
+  let best = -BIG;
+  const scored = [];
+  for (const m of legal) {
+    const ns = makeMove(s, m);
+    const alpha = best === -BIG ? -BIG : best - window;
+    const v = -negamax(ns, cfg.depth - 1, -BIG, -alpha, 1);
+    scored.push([m, v]);
+    if (v > best) best = v;
+  }
+  let pick = scored[0][0], bestNoisy = -Infinity;
+  for (const [m, v] of scored) {
+    const n = cfg.sigma > 0 ? v + gauss() * cfg.sigma : v;
+    if (n > bestNoisy) { bestNoisy = n; pick = m; }
+  }
+  return pick;
+}
+
+function insufficient(b) {
+  let minors = 0;
+  for (const p of b) {
+    const t = Math.abs(p);
+    if (t === 0 || t === 6) continue;
+    if (t === 2 || t === 3) minors++;
+    else return false;
+  }
+  return minors <= 1;
+}
+
+function posKey(s) { return s.b.join(',') + '|' + s.turn + '|' + s.c + '|' + s.ep; }
+</script>
+
+<script>
+/* ---------- Sayfa ---------- */
+const $ = (sel) => document.querySelector(sel);
+const els = {
+  board: $('#board'), status: $('#status'), sheet: $('#sheet'), elo: $('#elo'),
+  eloNum: $('#elo-num'), eloBand: $('#elo-band'),
+  newBtn: $('#new'), undoBtn: $('#undo'), resignBtn: $('#resign')
+};
+const GLYPH = ['', '♟︎', '♞︎', '♝︎', '♜︎', '♛︎', '♚︎'];
+const PIECE_NAME = { 2: 'At', 3: 'Fil', 4: 'Kale', 5: 'Vezir' };
+const STORE_KEY = 'tahta-ayarlar';
+
+let prefs = loadPrefs();
+let game = null;
+let gameId = 0;
+
+function clampElo(v) {
+  const n = Math.round(Number(v) / 50) * 50;
+  return Math.min(2400, Math.max(400, Number.isFinite(n) ? n : 1200));
+}
+function loadPrefs() {
+  try {
+    const p = JSON.parse(localStorage.getItem(STORE_KEY) || '{}');
+    return { elo: clampElo(p.elo ?? 1200), color: ['w', 'b', 'r'].includes(p.color) ? p.color : 'w' };
+  } catch (e) {
+    return { elo: 1200, color: 'w' };
+  }
+}
+function savePrefs() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(prefs)); } catch (e) { /* storage may be blocked */ }
+}
+function bandName(elo) {
+  if (elo < 900) return 'Yeni başlayan';
+  if (elo < 1200) return 'Gelişen oyuncu';
+  if (elo < 1600) return 'Kulüp oyuncusu';
+  if (elo < 2000) return 'İleri seviye';
+  return 'Usta';
+}
+
+function cur() { return game.states[game.states.length - 1]; }
+function canPlay() {
+  return !!game && !game.over && !game.thinking && !game.pending && cur().turn === game.player;
+}
+function undoIndex() {
+  if (!game) return -1;
+  let i = game.states.length - 2;
+  while (i >= 0 && game.states[i].turn !== game.player) i--;
+  return i;
+}
+
+function newGame() {
+  const color = prefs.color === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : prefs.color;
+  game = {
+    id: ++gameId,
+    player: color === 'w' ? WHITE : BLACK,
+    states: [fromFEN(START_FEN)],
+    moves: [],
+    sel: -1,
+    targets: [],
+    pending: null,
+    over: null,
+    thinking: false,
+    resigned: false
+  };
+  render();
+  maybeBot();
+}
+
+function computeOver() {
+  const s = cur();
+  const legal = legalMoves(s);
+  if (!legal.length) {
+    if (inCheck(s)) {
+      const winner = -s.turn;
+      const moves = Math.ceil(game.moves.length / 2);
+      return {
+        main: winner === game.player ? 'Mat. Kazandın' : 'Mat. Bot kazandı',
+        sub: moves + ' hamle'
+      };
+    }
+    return { main: 'Pat. Berabere', sub: 'Hamle kalmadı' };
+  }
+  if (s.hm >= 100) return { main: 'Berabere', sub: '50 hamle kuralı' };
+  if (insufficient(s.b)) return { main: 'Berabere', sub: 'Yetersiz materyal' };
+  const key = posKey(s);
+  let count = 0;
+  for (const st of game.states) if (posKey(st) === key) count++;
+  if (count >= 3) return { main: 'Berabere', sub: 'Üç kez tekrarlanan pozisyon' };
+  return null;
+}
+
+function applyMove(m) {
+  const s = cur();
+  const text = san(s, m, legalMoves(s));
+  game.states.push(makeMove(s, m));
+  game.moves.push({ f: m.f, t: m.t, san: text });
+  game.sel = -1;
+  game.targets = [];
+  game.over = computeOver();
+  render();
+  maybeBot();
+}
+
+function maybeBot() {
+  const s = cur();
+  if (game.over || s.turn === game.player) { render(); return; }
+  game.thinking = true;
+  render();
+  const id = game.id;
+  setTimeout(() => {
+    if (!game || game.id !== id || game.over) return;
+    const m = chooseMove(cur(), prefs.elo);
+    game.thinking = false;
+    if (m) applyMove(m);
+    else render();
+  }, 60);
+}
+
+function onSquare(idx) {
+  if (!canPlay()) return;
+  const s = cur();
+  if (game.sel >= 0) {
+    const hits = game.targets.filter(x => x.t === idx);
+    if (hits.length) {
+      if (hits[0].p) { game.pending = { options: hits }; render(); return; }
+      applyMove(hits[0]);
+      return;
+    }
+  }
+  const pc = s.b[idx];
+  if (pc !== 0 && Math.sign(pc) === game.player) {
+    game.sel = idx;
+    game.targets = legalMoves(s).filter(x => x.f === idx);
+  } else {
+    game.sel = -1;
+    game.targets = [];
+  }
+  render();
+}
+
+function promote(p) {
+  if (!game || !game.pending) return;
+  const m = game.pending.options.find(x => x.p === p);
+  game.pending = null;
+  if (m) applyMove(m);
+  else render();
+}
+
+function cancelPromo() {
+  game.pending = null;
+  game.sel = -1;
+  game.targets = [];
+  render();
+}
+
+function undo() {
+  if (!game || game.thinking || game.pending) return;
+  const i = undoIndex();
+  if (i < 0) return;
+  game.states.length = i + 1;
+  game.moves.length = i;
+  game.over = null;
+  game.resigned = false;
+  game.sel = -1;
+  game.targets = [];
+  render();
+  maybeBot();
+}
+
+function resign() {
+  if (!game || game.over) return;
+  game.over = { main: 'Teslim oldun', sub: 'Bot kazandı' };
+  game.resigned = true;
+  game.thinking = false;
+  game.pending = null;
+  game.sel = -1;
+  game.targets = [];
+  render();
+}
+
+function render() {
+  if (!game) return;
+  renderBoard();
+  renderStatus();
+  renderSheet();
+  renderControls();
+}
+
+function renderBoard() {
+  const s = cur();
+  const last = game.moves.length ? game.moves[game.moves.length - 1] : null;
+  const flip = game.player === BLACK;
+  const checkSq = inCheck(s) ? kingSq(s.b, s.turn) : -1;
+  const targets = new Map(game.targets.map(m => [m.t, m]));
+  let html = '';
+  for (let d = 0; d < 64; d++) {
+    const i = flip ? 63 - d : d;
+    const r = i >> 3, c = i & 7, pc = s.b[i];
+    const cls = ['sq'];
+    if ((r + c) % 2 === 1) cls.push('dark');
+    if (last && (i === last.f || i === last.t)) cls.push('last');
+    if (i === checkSq) cls.push('check');
+    if (i === game.sel) cls.push('sel');
+    const tm = targets.get(i);
+    if (tm) cls.push('target', isCapture(s, tm) ? 'cap' : '');
+    let inner = '';
+    if ((d & 7) === 0) inner += '<span class="coord rank">' + (8 - r) + '</span>';
+    if (d >= 56) inner += '<span class="coord file">' + 'abcdefgh'[c] + '</span>';
+    if (pc !== 0) {
+      inner += '<span class="piece ' + (pc > 0 ? 'w' : 'b') + '">' + GLYPH[Math.abs(pc)] + '</span>';
+    }
+    html += '<div class="' + cls.join(' ') + '" data-i="' + i + '" aria-label="' + sqName(i) + '">' + inner + '</div>';
+  }
+  els.board.innerHTML = html;
+}
+
+function renderStatus() {
+  let main = '', sub = '', extra = '';
+  if (game.over) {
+    main = game.over.main;
+    sub = game.over.sub;
+  } else if (game.pending) {
+    main = 'Terfi seç';
+    sub = 'Piyon hangi taşa dönüşsün';
+    const pcls = game.player === WHITE ? 'w' : 'b';
+    extra = '<div class="promo">' +
+      [5, 4, 3, 2].map(p => '<button type="button" class="pbtn" data-p="' + p + '" aria-label="' + PIECE_NAME[p] + '">' +
+        '<span class="piece ' + pcls + '">' + GLYPH[p] + '</span></button>').join('') +
+      '<button type="button" class="btn quiet" data-cancel="1">İptal</button></div>';
+  } else if (game.thinking) {
+    main = 'Bot düşünüyor…';
+    sub = bandName(prefs.elo) + ' · ' + prefs.elo + ' ELO';
+  } else {
+    const s = cur();
+    main = 'Sıra sende';
+    sub = inCheck(s) ? 'Şah altındasın' : 'Sen ' + (game.player === WHITE ? 'beyazsın' : 'siyahsın');
+  }
+  els.status.innerHTML = '<p class="main">' + main + '</p>' + (sub ? '<p class="sub">' + sub + '</p>' : '') + extra;
+}
+
+function renderSheet() {
+  const list = game.moves;
+  let rows = '';
+  for (let i = 0; i < list.length; i += 2) {
+    rows += '<li><span class="n">' + (i / 2 + 1) + '.</span><span>' + list[i].san + '</span><span>' +
+      (list[i + 1] ? list[i + 1].san : '') + '</span></li>';
+  }
+  els.sheet.innerHTML = rows ? '<ol>' + rows + '</ol>' : '<p class="empty">Henüz hamle yok</p>';
+  const ol = els.sheet.querySelector('ol');
+  if (ol) ol.scrollTop = ol.scrollHeight;
+}
+
+function renderControls() {
+  els.undoBtn.disabled = !game || game.thinking || !!game.pending || undoIndex() < 0;
+  els.resignBtn.disabled = !game || !!game.over;
+  document.querySelectorAll('[data-color]').forEach(b => {
+    b.setAttribute('aria-pressed', String(b.dataset.color === prefs.color));
+  });
+}
+
+function renderElo() {
+  els.eloNum.textContent = prefs.elo;
+  els.eloBand.textContent = bandName(prefs.elo);
+  els.elo.value = prefs.elo;
+}
+
+els.board.addEventListener('click', (e) => {
+  const sq = e.target.closest('[data-i]');
+  if (sq) onSquare(+sq.dataset.i);
+});
+els.status.addEventListener('click', (e) => {
+  const p = e.target.closest('[data-p]');
+  if (p) { promote(+p.dataset.p); return; }
+  if (e.target.closest('[data-cancel]')) cancelPromo();
+});
+els.elo.addEventListener('input', () => {
+  prefs.elo = clampElo(els.elo.value);
+  savePrefs();
+  renderElo();
+});
+document.querySelectorAll('[data-color]').forEach(b => {
+  b.addEventListener('click', () => {
+    prefs.color = b.dataset.color;
+    savePrefs();
+    renderControls();
+  });
+});
+els.newBtn.addEventListener('click', newGame);
+els.undoBtn.addEventListener('click', undo);
+els.resignBtn.addEventListener('click', resign);
+
+renderElo();
+newGame();
+</script>
+</body>
+</html>
