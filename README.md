@@ -1,1 +1,1 @@
-# satrancbot
+# satranç botu
